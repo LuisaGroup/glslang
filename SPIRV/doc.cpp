@@ -1180,7 +1180,9 @@ const char* CapabilityString(int info)
     case (int)Capability::Float6EXT:                           return "Float6EXT";
     case (int)Capability::Float8UnsignedE8M0EXT:               return "Float8UnsignedE8M0EXT";
     case (int)Capability::MXInt8EXT:                           return "MXInt8EXT";
-    case (int)Capability::BitcastExtractEXT:                   return "BitcastExtractEXT";
+    case (int)Capability::BitcastExtractEXT: return "BitcastExtractEXT";
+
+    case (int)Capability::FMAKHR: return "FMAKHR";
 
     default: return "Bad";
     }
@@ -1555,6 +1557,7 @@ const char* OpcodeString(int op)
 
     case 4421: return "OpSubgroupBallotKHR";
     case 4422: return "OpSubgroupFirstInvocationKHR";
+    case (int)Op::OpFmaKHR: return "OpFmaKHR";
     case 4428: return "OpSubgroupAllKHR";
     case 4429: return "OpSubgroupAnyKHR";
     case 4430: return "OpSubgroupAllEqualKHR";
@@ -3192,6 +3195,10 @@ void Parameterize()
 
         InstructionDesc[enumCast(Op::OpSubgroupReadInvocationKHR)].operands.push(OperandId, "'Value'");
         InstructionDesc[enumCast(Op::OpSubgroupReadInvocationKHR)].operands.push(OperandId, "'Index'");
+
+        InstructionDesc[enumCast(Op::OpFmaKHR)].operands.push(OperandId, "'a'");
+        InstructionDesc[enumCast(Op::OpFmaKHR)].operands.push(OperandId, "'b'");
+        InstructionDesc[enumCast(Op::OpFmaKHR)].operands.push(OperandId, "'c'");
 
         InstructionDesc[enumCast(Op::OpModuleProcessed)].operands.push(OperandLiteralString, "'process'");
 
