@@ -91,6 +91,23 @@ using GlslNonSemanticShaderDebugInfoTest = GlslangTest<::testing::TestWithParam<
 using GlslNonSemanticShaderDebugInfoVulkanLatestTest = GlslangTest<::testing::TestWithParam<std::string>>;
 using GlslSplitBarrierEXTTest = GlslangTest<::testing::TestWithParam<std::string>>;
 
+#if ENABLE_OPT
+using CooperativeMatrixSelection = GlslangTest<::testing::TestWithParam<std::string>>;
+
+TEST_P(CooperativeMatrixSelection, FromFile)
+{
+    options().optimizeSize = true;
+    options().validate = false;
+    loadFileCompileAndCheck(GlobalTestSettings.testRoot, GetParam(), Source::GLSL, Semantics::Vulkan,
+                            glslang::EShTargetVulkan_1_1, glslang::EShTargetSpv_1_4, Target::Spv, true, "",
+                            "/baseResults/", true);
+}
+
+INSTANTIATE_TEST_SUITE_P(CooperativeMatrix, CooperativeMatrixSelection,
+                         ::testing::Values("spv.coopmatKHR_select.comp"),
+                         FileNameAsCustomTestSuffix);
+#endif
+
 // Compiling GLSL to SPIR-V under Vulkan semantics. Expected to successfully
 // generate SPIR-V.
 TEST_P(CompileVulkanToSpirvTest, FromFile)
@@ -362,6 +379,7 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.16bitstorage_Error-int.frag",
         "spv.16bitstorage-uint.frag",
         "spv.16bitstorage_Error-uint.frag",
+        "spv.16bitstorage-constructors.frag",
         "spv.300BuiltIns.vert",
         "spv.300layout.frag",
         "spv.300layout.vert",
@@ -390,7 +408,9 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.8bitstorage_Error-uint.frag",
         "spv.8bitstorage-ubo.vert",
         "spv.8bitstorage-ssbo.vert",
+        "spv.8bitstorage-constructors.frag",
         "spv.8bit-16bit-construction.frag",
+        "spv.8bit-16bit-int-construction.frag",
         "spv.accessChain.frag",
         "spv.aggOps.frag",
         "spv.always-discard.frag",
@@ -495,6 +515,7 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.int64.frag",
         "spv.intOps.vert",
         "spv.intrinsicsDebugBreak.frag",
+        "spv.intrinsicsRedeclareBlockMember.error.vert",
         "spv.intrinsicsSpirvByReference.vert",
         "spv.intrinsicsSpirvDecorate.frag",
         "spv.intrinsicsSpirvDecorateId.comp",
@@ -717,6 +738,7 @@ INSTANTIATE_TEST_SUITE_P(
 INSTANTIATE_TEST_SUITE_P(
     Glsl, CompileVulkan1_1ToSpirvTest,
     ::testing::ValuesIn(std::vector<std::string>({
+        "spv.amdx.multiLevelAccelerationStructure.spirv13.Error.comp",
         "spv.1.3.8bitstorage-ubo.vert",
         "spv.1.3.8bitstorage-ssbo.vert",
         "spv.1.3.coopmat.comp",
@@ -889,6 +911,15 @@ INSTANTIATE_TEST_SUITE_P(
         "rayQuery-opacityMicromapRayQueryModeForce2State.comp",
         "rayQuery-opacityMicromapRayQueryMode.Error.comp",
         "rayQuery-opacityMicromapRayQueryModeNonConst.Error.comp",
+        "spv.amdx.mlas.rchit",
+        "spv.amdx.mlas.comp",
+        "spv.amdx.multiLevelAccelerationStructure.rchit",
+        "spv.amdx.multiLevelAccelerationStructure.rahit",
+        "spv.amdx.multiLevelAccelerationStructure.rint",
+        "spv.amdx.multiLevelAccelerationStructure.comp",
+        "spv.amdx.multiLevelAccelerationStructure.Error.rchit",
+        "spv.amdx.multiLevelAccelerationStructure.Error.rgen",
+        "spv.amdx.multiLevelAccelerationStructure.Error.comp",
         "spv.ext.AnyHitShader.rahit",
         "spv.ext.AnyHitShader_Errors.rahit",
         "spv.ext.ClosestHitShader.rchit",
@@ -987,6 +1018,7 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.nv.lss-allops.frag",
         "spv.nv.lss-spheregeomcap.rgen",
         "spv.nv.lss-lssgeomcap.rgen",
+        "spv.nv.lss-committed.Error.rgen",
 
         // SPV_EXT_descriptor_heap
 
@@ -1004,6 +1036,7 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.descriptorHeap.HeapStrideNotHeap.error.comp",
         "spv.descriptorHeap.HeapStrideNotPow2.error.comp",
         "spv.descriptorHeap.PushConstant.comp",
+        "spv.descriptorHeap.SwizzleStore.comp",
         "spv.tensorARM.descriptorHeap.comp",
         "spv.descriptorHeap.valid.frag",
         "spv.descriptorHeap.heaps.frag",
@@ -1015,6 +1048,9 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.structuredDescriptorHeap.AccelerationStructure.comp",
         "spv.structuredDescriptorHeap.Buffer.comp",
         "spv.structuredDescriptorHeap.Uniform.comp",
+        "spv.structuredDescriptorHeap.ConstantFolding.comp",
+        "spv.structuredDescriptorHeap.ConstantFoldingSpec.comp",
+        "spv.structuredDescriptorHeap.DescHeapAccessChainInfo.frag",
         "spv.structuredDescriptorHeap.DescriptorSize.comp",
         "spv.structuredDescriptorHeap.LayoutPacking.comp",
         "spv.structuredDescriptorHeap.LayoutQualifiers.comp",
@@ -1022,6 +1058,10 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.structuredDescriptorHeap.MemberOffset.error.comp",
         "spv.structuredDescriptorHeap.ReadOnly.comp",
         "spv.structuredDescriptorHeap.ReadOnly.error.comp",
+        "spv.structuredDescriptorHeap.RuntimeArrayResource.vert",
+        "spv.structuredDescriptorHeap.RuntimeArrayResource.error.vert",
+        "spv.structuredDescriptorHeap.RuntimeArraySampler.frag",
+        "spv.structuredDescriptorHeap.RuntimeArraySampler.error.frag",
         "spv.structuredDescriptorHeap.SamplerOffset.error.comp",
         "spv.structuredDescriptorHeap.es.frag",
         "spv.structuredDescriptorHeap.UnsizedES.error.frag",

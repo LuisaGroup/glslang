@@ -325,7 +325,10 @@ void TParseContext::setInvariant(const TSourceLoc& loc, const char* builtin) {
         if (intermediate.inIoAccessed(builtin))
             warn(loc, "changing qualification after use", "invariant", "%s", builtin);
         TSymbol* csymbol = symbolTable.copyUp(symbol);
-        csymbol->getWritableType().getQualifier().invariant = true;
+        if (csymbol)
+            csymbol->getWritableType().getQualifier().invariant = true;
+        else
+            warn(loc, "cannot make invariant after another member of its block was declared", builtin, "");
     }
 }
 
@@ -763,7 +766,7 @@ void TParseContext::makeEditable(TSymbol*& symbol)
     TParseContextBase::makeEditable(symbol);
 
     // See if it's tied to IO resizing
-    if (isIoResizeArray(symbol->getType()))
+    if (symbol && isIoResizeArray(symbol->getType()))
         ioArraySymbolResizeList.push_back(symbol);
 }
 
@@ -3258,7 +3261,7 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
         }
     };
 
-    // Hit object functions that also require an interacting extension to be enabled
+    // Built-in functions that also require an interacting extension to be enabled
     switch (callNode.getOp()) {
     case EOpHitObjectTraceRayMotionNV:
     case EOpHitObjectRecordHitMotionNV:
@@ -3273,6 +3276,19 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
         break;
     case EOpHitObjectGetIntersectionTriangleVertexPositionsEXT:
         requireExtensions(loc, 1, &E_GL_EXT_ray_tracing_position_fetch, fnCandidate.getName().c_str());
+        break;
+    case EOpGetInstanceCustomIndexAtLevelAMDX:
+    case EOpGetInstanceIdAtLevelAMDX:
+    case EOpGetObjectToWorldAtLevelAMDX:
+    case EOpGetWorldToObjectAtLevelAMDX:
+        requireExtensions(loc, 1, &E_GL_EXT_ray_tracing, fnCandidate.getName().c_str());
+        break;
+    case EOpRayQueryGetIntersectionInstanceLevelAMDX:
+    case EOpRayQueryGetIntersectionInstanceCustomIndexAtLevelAMDX:
+    case EOpRayQueryGetIntersectionInstanceIdAtLevelAMDX:
+    case EOpRayQueryGetIntersectionObjectToWorldAtLevelAMDX:
+    case EOpRayQueryGetIntersectionWorldToObjectAtLevelAMDX:
+        requireExtensions(loc, 1, &E_GL_EXT_ray_query, fnCandidate.getName().c_str());
         break;
     default:
         break;
@@ -3699,6 +3715,11 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
     case EOpRayQueryGetIntersectionObjectRayOrigin:
     case EOpRayQueryGetIntersectionObjectToWorld:
     case EOpRayQueryGetIntersectionWorldToObject:
+    case EOpRayQueryGetIntersectionInstanceLevelAMDX:
+    case EOpRayQueryGetIntersectionInstanceCustomIndexAtLevelAMDX:
+    case EOpRayQueryGetIntersectionInstanceIdAtLevelAMDX:
+    case EOpRayQueryGetIntersectionObjectToWorldAtLevelAMDX:
+    case EOpRayQueryGetIntersectionWorldToObjectAtLevelAMDX:
     case EOpRayQueryGetIntersectionTriangleVertexPositionsEXT:
     case EOpRayQueryGetIntersectionClusterIdNV:
     case EOpRayQueryGetIntersectionSpherePositionNV:
@@ -3706,6 +3727,8 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
     case EOpRayQueryGetIntersectionLSSHitValueNV:
     case EOpRayQueryGetIntersectionLSSPositionsNV:
     case EOpRayQueryGetIntersectionLSSRadiiNV:
+    case EOpRayQueryIsSphereHitNV:
+    case EOpRayQueryIsLSSHitNV:
         if (!(*argp)[1]->getAsConstantUnion())
             error(loc, "argument must be compile-time constant", "committed", "");
         break;
@@ -4569,6 +4592,9 @@ void TParseContext::variableCheck(TIntermTyped*& nodePtr)
             nodePtr = intermediate.addSymbol(*fakeVariable, symbol->getLoc());
         }
     } else {
+        if (symbol->getQualifier().builtIn == EbvHitInstanceLevelAMDX)
+            requireExtensions(symbol->getLoc(), 1, &E_GL_EXT_ray_tracing, symbol->getName().c_str());
+
         switch (symbol->getQualifier().storage) {
         case EvqPointCoord:
             profileRequires(symbol->getLoc(), ENoProfile, 120, nullptr, "gl_PointCoord");
@@ -6365,7 +6391,32 @@ void TParseContext::checkRuntimeSizable(const TSourceLoc& loc, const TIntermType
     if (base.getType().getQualifier().builtIn == EbvSampleMask)
         return;
 
-    // Check for last member of a bufferreference type, which is runtime sizeable
+    // Check for last member of a structured heap, which can be runtime sizeable
+    // when using GL_EXT_structured_descriptor_heap
+    if (extensionTurnedOn(E_GL_EXT_structured_descriptor_heap)) {
+        const TIntermBinary* binary = base.getAsBinaryNode();
+        if (binary != nullptr && binary->getOp() == EOpIndexDirectStruct) {
+            const TType& blockType = binary->getLeft()->getType();
+            const TStorageQualifier storage = blockType.getQualifier().storage;
+
+            const bool isStructuredHeap = (storage == EvqResourceHeap || storage == EvqSamplerHeap);
+
+            if (blockType.getBasicType() == EbtBlock && isStructuredHeap) {
+                const int index = binary->getRight()->getAsConstantUnion()->getConstArray()[0].getIConst();
+                const TTypeList& members = *blockType.getStruct();
+                const int memberCount = static_cast<int>(members.size());
+
+                if (index != memberCount - 1) {
+                    const char* fieldName = members[index].type->getFieldName().c_str();
+                    error(loc, "cannot declare runtime sizeable array for the non-last field of the heap", fieldName, "");
+                }
+
+                return;
+            }
+        }
+    }
+
+    // Check for last member of a buffer_reference type, which is runtime sizeable
     // but doesn't support runtime length
     if (base.getType().getQualifier().storage == EvqBuffer) {
         const TIntermBinary* binary = base.getAsBinaryNode();
@@ -6555,6 +6606,11 @@ TSymbol* TParseContext::redeclareBuiltinVariable(const TSourceLoc& loc, const TS
         // redeclaration.  Otherwise, make the new one.
         if (builtIn) {
             makeEditable(symbol);
+            if (! symbol) {
+                error(loc, "cannot redeclare after another member of its block was declared",
+                      identifier.c_str(), "");
+                return nullptr;
+            }
             symbolTable.amendSymbolIdLevel(*symbol);
         }
 
@@ -10867,7 +10923,9 @@ TIntermTyped* TParseContext::constructBuiltIn(const TType& type, TOperator op, T
                     aggregateOp = EOpConstructFloat;
                 else
                     aggregateOp = (TOperator)(EOpConstructVec2 + op - EOpConstructF16Vec2);
-                newNode = intermediate.setAggregateOperator(newNode, aggregateOp, tempType, node->getLoc());
+                newNode = constructBuiltIn(tempType, aggregateOp, newNode, loc, subset);
+                if (newNode == nullptr)
+                    return nullptr;
             }
             newNode = intermediate.addConversion(EbtFloat16, newNode);
             return newNode;
@@ -10947,7 +11005,9 @@ TIntermTyped* TParseContext::constructBuiltIn(const TType& type, TOperator op, T
                     aggregateOp = EOpConstructInt;
                 else
                     aggregateOp = (TOperator)(EOpConstructIVec2 + op - EOpConstructI8Vec2);
-                newNode = intermediate.setAggregateOperator(newNode, aggregateOp, tempType, node->getLoc());
+                newNode = constructBuiltIn(tempType, aggregateOp, newNode, loc, subset);
+                if (newNode == nullptr)
+                    return nullptr;
             }
             newNode = intermediate.addConversion(EbtInt8, newNode);
             return newNode;
@@ -10971,7 +11031,9 @@ TIntermTyped* TParseContext::constructBuiltIn(const TType& type, TOperator op, T
                     aggregateOp = EOpConstructUint;
                 else
                     aggregateOp = (TOperator)(EOpConstructUVec2 + op - EOpConstructU8Vec2);
-                newNode = intermediate.setAggregateOperator(newNode, aggregateOp, tempType, node->getLoc());
+                newNode = constructBuiltIn(tempType, aggregateOp, newNode, loc, subset);
+                if (newNode == nullptr)
+                    return nullptr;
             }
             newNode = intermediate.addConversion(EbtUint8, newNode);
             return newNode;
@@ -10995,7 +11057,9 @@ TIntermTyped* TParseContext::constructBuiltIn(const TType& type, TOperator op, T
                     aggregateOp = EOpConstructInt;
                 else
                     aggregateOp = (TOperator)(EOpConstructIVec2 + op - EOpConstructI16Vec2);
-                newNode = intermediate.setAggregateOperator(newNode, aggregateOp, tempType, node->getLoc());
+                newNode = constructBuiltIn(tempType, aggregateOp, newNode, loc, subset);
+                if (newNode == nullptr)
+                    return nullptr;
             }
             newNode = intermediate.addConversion(EbtInt16, newNode);
             return newNode;
@@ -11019,7 +11083,9 @@ TIntermTyped* TParseContext::constructBuiltIn(const TType& type, TOperator op, T
                     aggregateOp = EOpConstructUint;
                 else
                     aggregateOp = (TOperator)(EOpConstructUVec2 + op - EOpConstructU16Vec2);
-                newNode = intermediate.setAggregateOperator(newNode, aggregateOp, tempType, node->getLoc());
+                newNode = constructBuiltIn(tempType, aggregateOp, newNode, loc, subset);
+                if (newNode == nullptr)
+                    return nullptr;
             }
             newNode = intermediate.addConversion(EbtUint16, newNode);
             return newNode;
@@ -12179,8 +12245,14 @@ void TParseContext::addQualifierToExisting(const TSourceLoc& loc, TQualifier qua
 
     // For read-only built-ins, add a new symbol for holding the modified qualifier.
     // This will bring up an entire block, if a block type has to be modified (e.g., gl_Position inside a block)
-    if (symbol->isReadOnly())
+    if (symbol->isReadOnly()) {
         symbol = symbolTable.copyUp(symbol);
+        if (symbol == nullptr) {
+            error(loc, "cannot change qualification after another member of its block was declared",
+                  identifier.c_str(), "");
+            return;
+        }
+    }
 
     if (qualifier.invariant) {
         if (intermediate.inIoAccessed(identifier))

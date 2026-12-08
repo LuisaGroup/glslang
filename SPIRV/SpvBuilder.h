@@ -492,7 +492,9 @@ public:
     Id makeCooperativeMatrixTypeWithSameShape(Id component, Id otherType);
     Id makeCooperativeVectorTypeNV(Id componentType, Id components);
     Id makeTensorTypeARM(Id elementType, Id rank);
-    Id makeGenericType(spv::Op opcode, std::vector<spv::IdImmediate>& operands);
+    Id makeTensorLayoutNVType(Id dim, Id clampMode);
+    Id makeTensorViewNVType(Id dim, Id hasDimensions, const std::vector<Id>& permutation);
+    Id makeGenericType(spv::Op opcode, const std::vector<spv::IdImmediate>& operands);
 
     // SPIR-V NonSemantic Shader DebugInfo Instructions
     Id makeDebugInfoNone();
@@ -1280,6 +1282,10 @@ public:
     void setUseReplicatedComposites(bool use) { useReplicatedComposites = use; }
 
 private:
+    // Return a folded constant ID, or NoResult when the operation cannot be folded.
+    Id tryFoldSpecConstantOp(Op opCode, Id typeId, const std::vector<Id>& operands,
+                             const std::vector<unsigned>& literals);
+
     // Helper to get size of a scalar (in bytes)
     unsigned int postProcessGetLargestScalarSize(const Instruction& type);
 
